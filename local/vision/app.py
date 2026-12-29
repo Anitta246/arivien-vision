@@ -49,6 +49,14 @@ ap.add_argument("--port", type=int, default=8090)
 ap.add_argument("--engine", default="http://127.0.0.1:8080")
 ap.add_argument("--cpu", action="store_true")
 args = ap.parse_args()
+
+def engine_headers(extra=None):
+    headers = dict(extra or {})
+    password = os.environ.get("ARIVIEN_ENGINE_PASSWORD", "")
+    if password:
+        token = base64.b64encode(("admin:" + password).encode()).decode("ascii")
+        headers["Authorization"] = "Basic " + token
+    return headers
 sys.stdout = sys.stderr = health.Log(args.home / "logs", sys.stdout)
 CONFIG = args.home / "cameras.json"
 SETTINGS = args.home / "settings.json"
@@ -287,7 +295,8 @@ class Camera:
 
     def open(self):
         if isinstance(self.source, int):
-            cap = cv2.VideoCapture(self.source, cv2.CAP_DSHOW)
+            backend = cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_V4L2
+            cap = cv2.VideoCapture(self.source, backend)
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
             if not cap.isOpened():
@@ -568,7 +577,7 @@ def engine_loop():
     seen, mark = None, None
     while True:
         try:
-            with urllib.request.urlopen(args.engine + "/api/status", timeout=3) as r:
+            with urllib.request.urlopen(urllib.request.Request(args.engine + "/api/status", headers=engine_headers()), timeout=3) as r:
                 s = json.load(r)
             ids = {a["id"] for a in s["active"]}
             for a in s["active"]:
@@ -1444,7 +1453,7 @@ def clip_file(i, ext):
 
 @web.post("/api/ack")
 def ack():
-    r = urllib.request.Request(args.engine + "/api/ack", method="POST", headers={"X-Arivien-Action": "1"})
+    r = urllib.request.Request(args.engine + "/api/ack", method="POST", headers=engine_headers({"X-Arivien-Action": "1"}))
     urllib.request.urlopen(r, timeout=5).read()
     return jsonify(ok=True)
 
